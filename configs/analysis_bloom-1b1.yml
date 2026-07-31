@@ -1,0 +1,17 @@
+# Config for RQ1: Benford's Law compliance analysis
+model:
+  name: "bigscience/bloom-1b1" # Model name in huggingface
+  trust_remote_code: true
+
+analysis:
+  layers: "all" # or a list of layer indices e.g., [0, 1, 2]
+  parameter_types: ["weights", "activations"]
+  calibration_data:
+    dataset: "wikitext"
+    subset: "wikitext-2-raw-v1"
+    num_samples: 16 
+
+output:
+  plot_dir: "output_dir"
+  stats_file: "stats.json"
+  generate_plots: false

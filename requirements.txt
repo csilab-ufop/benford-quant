@@ -1,0 +1,23 @@
+# Core deep learning and data manipulation
+torch
+numpy
+
+# Hugging Face ecosystem
+transformers
+datasets
+accelerate
+evaluate
+scikit-learn
+
+# Configuration and utilities
+pyyaml
+scipy
+matplotlib
+seaborn
+
+lm-eval
+bitsandbytes
+
+compressed-tensors
+fp_quant
+sinq

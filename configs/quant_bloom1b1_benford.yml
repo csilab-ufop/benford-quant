@@ -1,0 +1,37 @@
+# Config for RQ3: Quantization Benchmark
+model:
+  name: "bigscience/bloom-1b1" # Model name in huggingface
+  trust_remote_code: true
+
+quantization:
+  method: "benford-quant" # other options: "uniform-rtn"
+  weight_bits: 4
+  group_size: 8 
+  level_distribution: "log-uniform"
+  calibrate: true
+  calibration_method: "percentile"
+  calibration_value: 0.999
+  benford_logic: "groupwise" # other option: "legacy" or "legacy_fixed" (legacy_fixed=NF4, legacy=BenQ, groupwise=BenQ-GA)
+  target: weights # activations or weights
+
+  # Optional preprocessing applied per forward batch when target == "activations".
+  # Set `enabled: false` (or remove the sub-block entirely) to disable smoothing.
+  activation_preprocessing:
+    smoothing:
+      enabled: false
+      alpha: 0.5         # SmoothQuant-style migration strength in [0, 1]
+
+evaluation:
+  metric_output_file: "output.json"
+  tasks:
+    - type: "perplexity"
+      dataset: "wikitext"
+      dataset_subset: "wikitext-2-raw-v1"
+      #num_samples: 3780
+      #seq_len: 2048
+    - type: "lambada"
+    - type: "mmlu"
+      dataset_subset: "all"
+      shots: 5
+    - type: "hellaswag"
+      dataset_subset: "test"

@@ -1,0 +1,33 @@
+# Memory reduction report config.
+# Run with:
+#   python scripts/memory_reduc.py --config_path configs/memory_reduc.yml
+
+# List of HuggingFace model names. Each entry can be a plain string or a dict
+# with `name` and optional `trust_remote_code`.
+models:
+  - facebook/opt-1.3b
+  - facebook/opt-2.7b
+  - facebook/opt-6.7b
+  - meta-llama/Meta-Llama-3-8B
+  - google/gemma-3-270m
+  - google/gemma-3-1b-it
+  # - facebook/opt-1.3b
+  # - meta-llama/Llama-2-7b-hf
+
+# Which BenQ logics to run for each model.
+benford_logics:
+  - legacy
+  - groupwise
+
+# Shared quantizer args (the script forces method=benford-quant, target=weights,
+# and overrides benford_logic per iteration).
+quantization:
+  weight_bits: 4
+  group_size: 128
+  level_distribution: log-uniform
+  calibrate: true
+  calibration_method: percentile
+  calibration_value: 0.999
+
+# Optional: where to dump the raw results as JSON.
+output_file: results/memory_reduc.json
