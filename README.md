@@ -50,3 +50,15 @@ You can compare different quantization methods by simply changing the `method` f
 ## How It Works (Brief Explanation)
 
 Benford-Quant leverages the insight that the distribution of parameters in many neural networks is logarithmic. Instead of spacing quantization levels uniformly across the entire range of values, our method creates non-uniform levels. These levels are clustered more densely around values that are predicted to be more common by Benford's Law (e.g., values starting with '1') and more sparsely for less common values (e.g., those starting with '9'). This allocates precision more efficiently, better preserving the model's performance after quantization.
+
+## Paper
+
+Paper was published on [TMLR](https://jmlr.org/tmlr/), and is available at [OpenReview](https://openreview.net/forum?id=YiLcQY4Nje)
+
+## Authors
+
+- Arthur Negrão
+- Pedro Silva
+- Vander L. S. Freitas
+- Gladston Moreira
+- Eduardo Luz
