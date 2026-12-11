@@ -9,6 +9,13 @@ from benford_quant.quantizer.activation_processing import (
     ActivationPreprocessor,
     build_activation_preprocessor,
 )
+from benford_quant.ops import (
+    cuda_extension_available,
+    dequantize_groupwise_w4,
+    dequantize_legacy_w4,
+    linear_groupwise_w4_fp16,
+    linear_legacy_w4_fp16,
+)
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -133,6 +140,8 @@ class QuantizedLinear(nn.Module):
         self.in_features = original_layer.in_features
         self.out_features = original_layer.out_features
         self.quantizer = quantizer
+        self.enable_cuda_dequantizer = True
+        self.enable_fused_linear = True
 
         # Quantize the weight and store the state
         weight_fp32 = original_layer.weight.detach().clone()
@@ -141,6 +150,27 @@ class QuantizedLinear(nn.Module):
         # CPU-QUANT: Uncomment the following to move to GPU after quantization. You can keep this commented if you already have device_map = 'auto' in the model loading step.
         self.quantized_weight = self.quantized_weight.to('cuda')
         self.quant_state = {k: v.to('cuda') if isinstance(v, torch.Tensor) else v for k, v in self.quant_state.items()}
+
+        legacy_cuda_levels = None
+        if (
+            getattr(self.quantizer, 'benford_logic', None) == 'legacy'
+            and getattr(self.quantizer, 'n_bits', None) == 4
+        ):
+            quantization_levels = getattr(
+                getattr(self.quantizer, '_impl', None),
+                'quantization_levels',
+                None,
+            )
+            if isinstance(quantization_levels, torch.Tensor):
+                legacy_cuda_levels = quantization_levels.to(
+                    device=self.quantized_weight.device,
+                    dtype=torch.float16,
+                ).contiguous()
+        self.register_buffer(
+            '_legacy_cuda_levels',
+            legacy_cuda_levels,
+            persistent=False,
+        )
 
         # Save memory stats for reporting
         self.original_nbytes = _tensor_nbytes(weight_fp32)
@@ -196,14 +226,106 @@ class QuantizedLinear(nn.Module):
             self.error_sample = torch.tensor([], dtype=torch.float32)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        dequantized_weight = self.quantizer.dequantize(self.quantized_weight, self.quant_state)
-        dequantized_weight = dequantized_weight.to(device=x.device)
+        scales = self.quant_state.get('scales')
+        gmin = self.quant_state.get('gmin')
+        gmax = self.quant_state.get('gmax')
+        bias = self.bias.to(device=x.device, dtype=x.dtype) if self.bias is not None else None
+        use_cuda_backend = (
+            self.enable_cuda_dequantizer
+            and x.is_cuda
+            and cuda_extension_available()
+        )
+        use_legacy_cuda = (
+            use_cuda_backend
+            and self._legacy_cuda_levels is not None
+            and x.dtype in (torch.float16, torch.float32)
+            and self.quantized_weight.is_cuda
+            and isinstance(scales, torch.Tensor)
+            and scales.is_cuda
+        )
+        use_groupwise_cuda = (
+            use_cuda_backend
+            and getattr(self.quantizer, 'benford_logic', None) == 'groupwise'
+            and getattr(self.quantizer, 'n_bits', None) == 4
+            and x.is_cuda
+            and x.dtype in (torch.float16, torch.float32)
+            and self.quantized_weight.is_cuda
+            and isinstance(gmin, torch.Tensor)
+            and isinstance(gmax, torch.Tensor)
+            and gmin.is_cuda
+            and gmax.is_cuda
+        )
 
-        # QWEN-MODEL: Uncomment the following line when using bf16-based models
-        dequantized_weight = dequantized_weight.to(dtype=x.dtype) 
+        if use_legacy_cuda:
+            levels = self._legacy_cuda_levels.to(self.quantized_weight.device)
+            use_fused_linear = (
+                x.is_cuda
+                and x.device == self.quantized_weight.device
+                and x.dtype == torch.float16
+                and int(self.quant_state.get('group_size', 0)) == 128
+                and x.numel() // self.in_features == 1
+                and not x.requires_grad
+                and self.enable_fused_linear
+            )
+            if use_fused_linear:
+                return linear_legacy_w4_fp16(
+                    x,
+                    self.quantized_weight,
+                    self.quant_state,
+                    levels,
+                    bias=bias,
+                )
 
-        bias = self.bias.to(device=x.device) if self.bias is not None else None
-        return nn.functional.linear(x, dequantized_weight.to(dtype=x.dtype), bias)
+            output_dtype = (
+                torch.float16 if x.dtype == torch.float16 else torch.float32
+            )
+            dequantized_weight = dequantize_legacy_w4(
+                self.quantized_weight,
+                self.quant_state,
+                levels,
+                output_dtype=output_dtype,
+            )
+        elif use_groupwise_cuda:
+            implementation = self.quantizer._impl
+            use_fused_linear = (
+                x.device == self.quantized_weight.device
+                and x.dtype == torch.float16
+                and int(implementation.group_size) == 128
+                and x.numel() // self.in_features == 1
+                and not x.requires_grad
+                and self.enable_fused_linear
+            )
+            if use_fused_linear:
+                return linear_groupwise_w4_fp16(
+                    x,
+                    self.quantized_weight,
+                    self.quant_state,
+                    group_size=int(implementation.group_size),
+                    min_level=float(implementation.min_level),
+                    bias=bias,
+                )
+
+            output_dtype = (
+                torch.float16 if x.dtype == torch.float16 else torch.float32
+            )
+            dequantized_weight = dequantize_groupwise_w4(
+                self.quantized_weight,
+                self.quant_state,
+                group_size=int(implementation.group_size),
+                min_level=float(implementation.min_level),
+                output_dtype=output_dtype,
+            )
+        else:
+            dequantized_weight = self.quantizer.dequantize(
+                self.quantized_weight,
+                self.quant_state,
+            )
+
+        dequantized_weight = dequantized_weight.to(
+            device=x.device,
+            dtype=x.dtype,
+        )
+        return nn.functional.linear(x, dequantized_weight, bias)
 
     def __repr__(self):
         return (f"QuantizedLinear(in_features={self.in_features}, "

@@ -12,16 +12,73 @@ Post-training quantization (PTQ) is a practical way to reduce the memory footpri
 
 ## Installation
 
-1.  Unzip the project file
-    
-2.  Install the dependencies:
-    ```bash
-    pip install -r requirements.txt
-    ```
-3.  Install the package in editable mode:
-    ```bash
-    pip install -e .
-    ```
+Install the library and its minimal runtime dependencies with:
+
+```bash
+pip install benford-quant
+```
+
+Until a release is published to PyPI, install it directly from the repository:
+
+```bash
+pip install "git+https://github.com/csilab-ufop/benford-quant.git"
+```
+
+The experiment and plotting dependencies are optional:
+
+```bash
+pip install "benford-quant[analysis]"
+```
+
+For local development, use `pip install -e ".[analysis,dev]"`.
+
+### CUDA acceleration
+
+Benford-Quant includes the CUDA/C++ sources for four W4 operators:
+
+- Legacy BenQ dequantization;
+- BenQ-GA (groupwise) dequantization;
+- Legacy BenQ fused FP16 linear/GEMV;
+- BenQ-GA fused FP16 GEMV.
+
+The default package is portable across PyTorch/CUDA versions. On the first
+CUDA operator call, it compiles the extension with PyTorch and stores the
+result in PyTorch's extension cache. This mode requires:
+
+- an NVIDIA GPU and driver;
+- a CUDA-enabled PyTorch installation;
+- a local CUDA toolkit with NVCC (`CUDA_HOME` must point to it);
+- a host C++ compiler and, preferably, Ninja.
+
+Compilation does not occur during `import benford_quant`. If a compatible
+precompiled extension is installed it is preferred automatically; otherwise
+the JIT extension is used. `QuantizedLinear` falls back to the original
+PyTorch dequantizer when the CUDA backend prerequisites are unavailable.
+
+To produce a platform-specific wheel with the CUDA extension already built:
+
+```bash
+pip install torch
+BENQ_BUILD_CUDA=1 pip wheel . --no-build-isolation --no-deps -w dist
+```
+
+That wheel is tied to the Python, PyTorch, CUDA and platform ABI used to build
+it, so releases of precompiled wheels need an explicit compatibility matrix.
+
+Useful environment variables:
+
+- `BENQ_ENABLE_CUDA=0`: force the PyTorch fallback;
+- `BENQ_CUDA_JIT=0`: accept only a precompiled extension;
+- `BENQ_CUDA_VERBOSE=1`: show JIT compiler output;
+- `TORCH_CUDA_ARCH_LIST`: select the GPU architectures compiled by NVCC.
+
+The backend can be inspected without triggering compilation:
+
+```python
+from benford_quant.ops import cuda_extension_status
+
+print(cuda_extension_status())
+```
 
 ## Usage
 

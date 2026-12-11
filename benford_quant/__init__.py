@@ -1,2 +1,5 @@
-# benford_quant main package
-# This file makes the directory a Python package.
+"""Benford-inspired post-training quantization."""
+
+from ._version import __version__
+
+__all__ = ["__version__"]

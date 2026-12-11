@@ -1,0 +1,4 @@
+include README.md
+include pyproject.toml
+recursive-include benford_quant/csrc *.cpp *.cu *.h
+global-exclude __pycache__ *.py[cod]
